@@ -103,17 +103,6 @@ SLOW_READ_RETRY_S = 3600.0
 DOCUMENT_GTY_RELEASE_NOTES_POST = 13
 
 
-async def _keyless_driving(api: Any, vehicle: Any, on: bool) -> None:
-    """KeylessDrivingAction, which the library has the request for but no call, sent the
-    way its own calls are; the connector has woken the car already, as for every command."""
-    from lucidmotors import _check_for_api_error  # pylint: disable=import-outside-toplevel
-    from lucidmotors.gen import vehicle_state_service_pb2  # pylint: disable=import-outside-toplevel
-
-    action = next(iter(mapping.KEYLESS_ON if on else mapping.KEYLESS_OFF))
-    request = vehicle_state_service_pb2.KeylessDrivingActionRequest(vehicle_id=vehicle.vehicle_id, action=action)  # pylint: disable=no-member
-    await _check_for_api_error(api._vehicle_service.KeylessDrivingAction(request))  # pylint: disable=protected-access
-
-
 class Connector(BaseConnector):  # pylint: disable=too-many-instance-attributes
     """Connector class for Lucid vehicles."""
 
@@ -412,7 +401,7 @@ class Connector(BaseConnector):  # pylint: disable=too-many-instance-attributes
         if held is None or (held[2] != current and current is not None) or time.monotonic() >= held[1]:
             history, retry_s = held[0] if held else None, OTA_HISTORY_RETRY_S
             try:
-                fresh = mapping.ota_history(_dig(self._session.ota_history(vin), "values"))
+                fresh = mapping.ota_history(self._session.ota_history(lucid_vehicle))
             except Exception as err:  # pylint: disable=broad-except
                 # Rate limits included: a missing history is not worth the poll's backoff.
                 LOG.warning('The OTA history could not be read (%s); trying again in %.0fs', err, retry_s)
@@ -532,8 +521,8 @@ class Connector(BaseConnector):  # pylint: disable=too-many-instance-attributes
                 for choice, mode in ((AlarmCommand.Command.OFF, 1), (AlarmCommand.Command.ON, 2), (AlarmCommand.Command.SILENT, 3))})),
             # Keyless driving: drive with no key in the car, as the app's Keyless Drive does.
             (vehicle.commands, OnOffCommand, 'keyless-driving', self._choice_hook({
-                OnOffCommand.Command.ON: ('turn on keyless driving', lambda api, v: _keyless_driving(api, v, True)),
-                OnOffCommand.Command.OFF: ('turn off keyless driving', lambda api, v: _keyless_driving(api, v, False))})),
+                OnOffCommand.Command.ON: ('turn on keyless driving', lambda api, v: api.keyless_driving_on(v)),
+                OnOffCommand.Command.OFF: ('turn off keyless driving', lambda api, v: api.keyless_driving_off(v))})),
             # Windows, headlights.
             (vehicle.commands, WindowsCommand, 'windows', self._choice_hook({
                 WindowsCommand.Command.VENT: ('vent windows', lambda api, v: api.open_all_windows(v)),

@@ -553,22 +553,18 @@ def waiting_update(software_update: Any) -> Optional[str]:
 OTA_REPEAT_S = 86400.0
 
 
-def ota_history(values: Any) -> Optional[str]:
+def ota_history(entries: Any) -> Optional[str]:
     """The OTA history as JSON, oldest first: `[{"version": "3.1.51", "at": "2025-12-19T10:00:00Z"}, ...]`.
 
-    Only the version and the time are kept. The entries' `name` is Lucid's build name and
-    carries other cars' VINs, so it is never read. The time is naive in the reply and read
-    as UTC. An entry without a version or a readable time is skipped; a version repeated
+    From the library's OtaVersion entries (version, update_time), which carry only the
+    version and the time: Lucid's build name names other cars' VINs and the library drops
+    it. An entry without a version or a time is skipped all the same; a version repeated
     within OTA_REPEAT_S of its first install keeps the first. None when nothing is usable,
     so an empty reply is not published as a history."""
     rows = []
-    for entry in values or ():
-        version, stamp = text(_dig(entry, "version")), text(_dig(entry, "updateTime"))
-        try:
-            when = datetime.fromisoformat(stamp) if stamp else None
-        except ValueError:
-            when = None
-        if version is None or when is None:
+    for entry in entries or ():
+        version, when = text(_dig(entry, "version")), _dig(entry, "update_time")
+        if version is None or not isinstance(when, datetime):
             continue
         when = when.replace(tzinfo=timezone.utc) if when.tzinfo is None else when.astimezone(timezone.utc)
         rows.append((when, version))

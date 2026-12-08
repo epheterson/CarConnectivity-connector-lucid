@@ -12,8 +12,9 @@ requires-python = ">=3.12"
 authors = [{ name = "Eric Pheterson" }]
 dependencies = [
     "carconnectivity>=0.11.5",
-    # 1.4.2: login_with_refresh_token(), backoff on a throttled token refresh, CHARGING_VENDOR_TESLA.
-    "lucidmotors>=1.4.2,<2",
+    # 1.5.0: charging schedule and records, OTA history, keyless driving, get_document_info()
+    # (Gravity release notes), on top of 1.4.2's login_with_refresh_token() and refresh backoff.
+    "lucidmotors>=1.5.0,<2",
 ]
 readme = "README.md"
 keywords = ["lucid", "carconnectivity", "ev", "telemetry", "connector"]

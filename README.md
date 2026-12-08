@@ -15,7 +15,7 @@ Verified against a 2026 Gravity on 2026-09-03.
 pip install carconnectivity-connector-lucid
 ```
 
-Python 3.12 or newer. The connector logs in with a refresh token only (`login_with_refresh_token()`, in `lucidmotors` 1.4.2 and later), so there is **no password on disk**.
+Python 3.12 or newer. The connector logs in with a refresh token only (`login_with_refresh_token()`; the connector needs `lucidmotors` 1.5.0 or later), so there is **no password on disk**.
 
 ## Credentials
 
@@ -77,8 +77,8 @@ Off by default. Without the option the connector creates no command objects at a
 | Steering wheel heater | `climatization/commands/steering-wheel-heater` | `off`, `low`, `medium`, `high` | `steering_wheel_heater_control` |
 | Battery preconditioning | `charging/commands/battery-preconditioning` | `on`, `off` | `battery_precon_on` / `battery_precon_off` |
 | AC current limit | `charging/settings/maximum_current` | whole amps, 8 to 80 | `set_ac_current_limit` |
-| Charging schedule | `charging/commands/charging-schedule` | `off`, `on` (keeps the car's times), `23:00-06:00` (on, with those times; `23:00-` or `-06:00` changes one end), or `{"on": true, "start": "23:00", "end": "06:00", "weekdays": false}`; 24-hour times, the car's own clock | `set_charging_schedule` (python-lucidmotors with that call; see below) |
-| Keyless driving | `commands/keyless-driving` | `on`, `off`; the car turns it on only when locked with no key in reach | `KeylessDrivingActionRequest` (sent the way the library's own calls are; it has no method for it) |
+| Charging schedule | `charging/commands/charging-schedule` | `off`, `on` (keeps the car's times), `23:00-06:00` (on, with those times; `23:00-` or `-06:00` changes one end), or `{"on": true, "start": "23:00", "end": "06:00", "weekdays": false}`; 24-hour times, the car's own clock | `set_charging_schedule` |
+| Keyless driving | `commands/keyless-driving` | `on`, `off`; the car turns it on only when locked with no key in reach | `keyless_driving_on()` / `keyless_driving_off()` |
 
 Each command also takes `{"command": "on"}` (seat climate: `{"seat": "driver", "mode": "heat", "level": "low"}`). The state each one changes is published where the API has it, so a UI can show a toggle:
 
@@ -142,7 +142,7 @@ From 0.5.0, all read-only and unknown (`None`) when the car leaves a field out o
 
 A Gravity's release notes are now fetched too, with its own document type, when the installed python-lucidmotors has `get_document_info`.
 
-Needs a python-lucidmotors that has `get_charging_schedule`, `set_charging_schedule` and `get_charging_data_records` (the release after 1.4.2). On an older one those attributes stay unknown and the schedule command refuses; everything else works as before.
+These use `get_charging_schedule`, `set_charging_schedule` and `get_charging_data_records`, in python-lucidmotors 1.5.0, which the connector requires.
 
 The schedule's time format is not documented by Lucid. A write copies the format the car itself used in what it last sent (`HH:MM` when it holds none), and refuses, sending nothing, if it was in a form this does not know. `weekdays` is the proto's `weekday_on`, passed as given.
 
