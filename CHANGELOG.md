@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **`region`** (`us`, `eu`, `me` or `sa`; default `us`, so nothing changes unless it is set): which of Lucid's servers the account is on. All four answer a sign-in; only `us` has been used with a real account.
+
 ## 0.5.0 (2026-12-27)
 
 Optional slower polling while the car is asleep, the charging schedule, and the rest of what the car reports that is worth reading. Defaults unchanged.

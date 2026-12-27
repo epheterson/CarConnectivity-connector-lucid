@@ -24,6 +24,7 @@
 | option | default | meaning |
 |---|---|---|
 | `refresh_token_file` | required | Path to a JSON file `{"refresh_token": "…"}`. Never the token itself. |
+| `region` | `us` | Which of Lucid's servers the account is on: `us`, `eu` (Europe), `me` (Middle East) or `sa` (Saudi Arabia). The refresh token must be minted on the same one: `LucidAPI(region=Region.EU)`. |
 | `interval` | 60 | Seconds between polls of a car that is awake and parked or charging. Minimum 60. One gRPC call per poll returns every vehicle. |
 | `log_level` / `api_log_level` | error | Standard CarConnectivity log levels. |
 | `hide_vins` | `[]` | VINs to ignore. |
