@@ -4,12 +4,13 @@ matching it, a failure neither breaking the poll nor retried on the next one."""
 
 import json
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
 from carconnectivity.carconnectivity import CarConnectivity
+from lucidmotors import LucidAPI
 from lucidmotors.gen import vehicle_state_service_pb2 as pb
 
 from carconnectivity_connectors.lucid import mapping
@@ -21,13 +22,13 @@ SECRET = "BUILD-FOR-LUCIDOTHERVIN0001"
 
 
 def entry(version, stamp):
-    return SimpleNamespace(version=version, name=SECRET, updateTime=stamp)
+    """One library OtaVersion: a version and a naive time, as the API sends it, or None."""
+    return SimpleNamespace(version=version, update_time=datetime.fromisoformat(stamp) if stamp else None)
 
 
 def test_oldest_first_utc_and_no_name():
     out = json.loads(mapping.ota_history([entry("3.2.0", "2026-03-01T08:30:00.123456"), entry("3.1.1", "2025-12-19T20:42:10")]))
     assert out == [{"version": "3.1.1", "at": "2025-12-19T20:42:10Z"}, {"version": "3.2.0", "at": "2026-03-01T08:30:00Z"}]
-    assert SECRET not in mapping.ota_history([entry("3.1.1", "2025-12-19T20:42:10")])
 
 
 def test_a_version_listed_again_within_a_day_keeps_the_first():
@@ -41,7 +42,7 @@ def test_a_real_return_to_an_older_version_stays():
     assert [r["version"] for r in json.loads(mapping.ota_history(rows))] == ["3.1.1", "3.2.0", "3.1.1"]
 
 
-@pytest.mark.parametrize("values", [None, [], [entry("", "2025-12-19T20:42:10")], [entry("3.1.1", "")], [entry("3.1.1", "not a time")]])
+@pytest.mark.parametrize("values", [None, [], [entry("", "2025-12-19T20:42:10")], [entry("3.1.1", "")]])
 def test_nothing_usable_is_none(values):
     assert mapping.ota_history(values) is None
 
@@ -66,6 +67,10 @@ class FakeAPI:
         self.asked = []
         self.polls = 0
         self._vehicle_service = Service(self)
+
+    # The library's own call, run against the fake service: the request it builds and the
+    # build names it drops are its own, not a copy of them here.
+    ota_version_history = LucidAPI.ota_version_history
 
     async def __aenter__(self):
         return self
