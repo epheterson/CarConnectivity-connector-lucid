@@ -872,15 +872,15 @@ def schedule_request(held: dict, wanted: dict) -> Tuple[bool, str, str, bool]:
     the reason, when a time is missing from both or the car's time format is not known."""
     times = {}
     # A schedule may hold one time only: a real Air sent a start of 00:15 and an end of '4095', all twelve bits
-    # set, for none (it charges until full). The side the car holds no time for, and the request does not set,
-    # goes back exactly as the car sent it. With neither side a time there is nothing to build on.
+    # set, for none (it charges until full). A side the request does not set goes back exactly as the car sent
+    # it, time or no time. With neither side a time there is nothing to build on.
     one_held = held["start"] is not None or held["end"] is not None
     kept = {}
     for side in ("start", "end"):
         if wanted[side] is not None:
             times[side] = wanted[side]
         elif held[side] is not None:
-            times[side] = divmod_minutes(held[side])
+            kept[side] = held["raw_" + side]
         elif one_held and (held["raw_" + side] or "") in ("", NO_TIME):
             kept[side] = held["raw_" + side] or ""
         elif held["raw_" + side] and held["raw_" + side] != NO_TIME:
@@ -896,12 +896,6 @@ def schedule_request(held: dict, wanted: dict) -> Tuple[bool, str, str, bool]:
         raise ValueError(f"the car writes schedule times as {held['raw_start']!r}, a form this connector does not know; set it in the app")
     weekdays = wanted["weekdays"] if wanted["weekdays"] is not None else bool(held["weekdays"])
     return bool(wanted["on"]), start_text, end_text, weekdays
-
-
-def divmod_minutes(clock: str) -> int:
-    """"23:05" as minutes after midnight."""
-    hours, minutes = clock.split(":")
-    return int(hours) * 60 + int(minutes)
 
 
 # --- Sentry events and charge records -----------------------------------------------------

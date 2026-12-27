@@ -330,6 +330,17 @@ def test_no_account_id_no_records(rig):
     assert [a[0] for a in api.asked] == ["events"] and cc.garage.get_vehicle(VIN).charging_records.value is None
 
 
+def test_a_car_on_another_account_never_shows_the_last_ones_records(rig):
+    connector, api, cc = rig
+    connector.fetch_vehicles()
+    api.ema_id, api.records = "EMA-2", [record("r9", 1_780_000_000, total_energy=1.0)]
+    connector.fetch_vehicles()
+    assert json.loads(cc.garage.get_vehicle(VIN).charging_records.value)[0]["id"] == "r9", "at once, not in six hours"
+    api.ema_id = ""
+    connector.fetch_vehicles()
+    assert cc.garage.get_vehicle(VIN).charging_records.value is None
+
+
 def test_a_failed_events_read_keeps_what_was_published_and_waits(rig, monkeypatch):
     connector, api, cc = rig
     connector.fetch_vehicles()

@@ -74,6 +74,12 @@ def test_a_request_is_wanted_over_held():
     assert mapping.schedule_request(held, parse_schedule({"on": True, "start": "01:00", "end": "02:00", "weekdays": False})) == (True, "01:00", "02:00", False)
 
 
+def test_a_side_not_changed_goes_back_exactly_as_the_car_sent_it():
+    held = mapping.charging_schedule(pb.ChargingSchedule(schedule_on=True, start_time="23:00:30", end_time="06:00:00", weekday_on=False))
+    assert mapping.schedule_request(held, parse_schedule("off")) == (False, "23:00:30", "06:00:00", False)
+    assert mapping.schedule_request(held, parse_schedule("-07:15")) == (True, "23:00:30", "07:15:00", False)
+
+
 def test_a_start_with_no_end_is_sent_back_with_no_end():
     """A real Air's schedule: on, a start at 00:15 and no end (it charges until full)."""
     held = mapping.charging_schedule(pb.ChargingSchedule(schedule_on=True, start_time="00:15", end_time="", weekday_on=False))
@@ -222,6 +228,32 @@ def test_one_end_alone_keeps_the_other(rig):
     connector.fetch_vehicles()
     cc.garage.get_vehicle(VIN).charging.commands.commands["charging-schedule"].value = "-07:15"
     assert api.calls == [("vid-1", True, "23:00", "07:15", False)]
+
+
+def test_a_second_change_before_the_read_back_keeps_the_first(rig):
+    connector, api, cc = rig
+    connector.fetch_vehicles()
+    command = cc.garage.get_vehicle(VIN).charging.commands.commands["charging-schedule"]
+    command.value = "22:00-"
+    command.value = "-07:00"
+    assert api.reads == 1, "neither was read back yet"
+    assert api.calls[-1] == ("vid-1", True, "22:00", "07:00", False)
+
+
+def test_a_refused_change_is_not_built_on(rig):
+    connector, api, cc = rig
+    connector.fetch_vehicles()
+    command = cc.garage.get_vehicle(VIN).charging.commands.commands["charging-schedule"]
+    sent = api.set_charging_schedule
+
+    async def refuse(*args, **kwargs):
+        raise RuntimeError("boom")
+    api.set_charging_schedule = refuse
+    with pytest.raises(CommandError):
+        command.value = "22:00-"
+    api.set_charging_schedule = sent
+    command.value = "-07:00"
+    assert api.calls == [("vid-1", True, "23:00", "07:00", False)]
 
 
 def test_off_keeps_the_times(rig):

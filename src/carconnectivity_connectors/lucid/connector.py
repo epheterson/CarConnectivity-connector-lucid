@@ -119,9 +119,10 @@ class Connector(BaseConnector):  # pylint: disable=too-many-instance-attributes
         # Cuts the poller's wait short when a command wants fresh state; shutdown sets it
         # too, so that wait ends with the stop event.
         self._poll_now = threading.Event()
-        # Until this monotonic time a sleeping car is read at the awake interval anyway:
-        # set by a command and by `fast_poll`. Never earlier than it already was.
+        # Until these monotonic times a sleeping car is read at the awake interval anyway: one set by a
+        # command, one by `fast_poll`, so cancelling a fast poll leaves a command's hold alone.
         self._awake_until: float = 0.0
+        self._fast_poll_until: float = 0.0
         # The library's Vehicle message per VIN from the latest poll: a command needs its
         # vehicle_id, and its power state says whether the car is asleep.
         self._lucid_vehicles: Dict[str, Any] = {}
@@ -256,11 +257,12 @@ class Connector(BaseConnector):  # pylint: disable=too-many-instance-attributes
         self.connection_state._set_value(value=ConnectionState.DISCONNECTED)  # pylint: disable=protected-access
 
     @staticmethod
-    def _sleep_interval(config: Dict, interval: int) -> int:
+    def _sleep_interval(config: Dict, interval: int) -> Optional[int]:
         """How often a car that is asleep is read. Its state cannot change unseen, so this is
         the longest a wake goes unnoticed. Never shorter than `interval`: there is nothing
-        to be gained by reading a sleeper more often than a car that is up. Defaults to `interval`."""
-        sleep = interval
+        to be gained by reading a sleeper more often than a car that is up. None when it is not
+        set: a sleeper is then read at `interval`, whatever that is changed to later."""
+        sleep = None
         if 'sleep_interval' in config:
             sleep = int(config['sleep_interval'])
             if sleep < interval:
@@ -271,22 +273,15 @@ class Connector(BaseConnector):  # pylint: disable=too-many-instance-attributes
 
     def _next_interval(self, idle_s: float) -> float:
         """The wait after a poll that got through."""
-        awake = time.monotonic() < self._awake_until
-        sleep_s = None if awake else max(float(self.active_config['sleep_interval']), idle_s)
+        awake = time.monotonic() < max(self._awake_until, self._fast_poll_until)
+        sleep_s = None if awake else max(float(self.active_config['sleep_interval'] or 0), idle_s)
         return mapping.poll_interval(self._vehicle_states(), idle_s, self.active_config['driving_interval'], sleep_s)
-
-    def _stay_awake(self, seconds: float) -> None:
-        """Read at the awake interval for `seconds` from now, even a car that looks asleep."""
-        self._awake_until = max(self._awake_until, time.monotonic() + seconds)
 
     def _on_fast_poll(self, attribute: GenericAttribute, value: Any) -> Any:  # pylint: disable=unused-argument
         seconds = value.total_seconds() if isinstance(value, timedelta) else value
         if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 <= seconds <= FAST_POLL_MAX_S:
             raise SetterError(f'fast_poll must be from 0 to {FAST_POLL_MAX_S} seconds, not {value!r}')
-        if seconds == 0:
-            self._awake_until = 0.0
-        else:
-            self._stay_awake(seconds)
+        self._fast_poll_until = max(self._fast_poll_until, time.monotonic() + seconds) if seconds else 0.0
         self._poll_now.set()
         return value
 
@@ -420,11 +415,11 @@ class Connector(BaseConnector):  # pylint: disable=too-many-instance-attributes
         from lucidmotors import LucidAPI  # pylint: disable=import-outside-toplevel
         return hasattr(LucidAPI, call)
 
-    def _slow_read(self, kind: str, vin: str, every_s: float, read: Callable[[], Any]) -> Any:
+    def _slow_read(self, kind: str, key: str, every_s: float, read: Callable[[], Any]) -> Any:
         """The last good result of a read that is not the poll, run again only when it is due:
         every `every_s`, or in SLOW_READ_RETRY_S after a failure (which is logged, never raised
         and never costs the poll its backoff). What was read last stays published."""
-        held = self._slow.get((kind, vin))
+        held = self._slow.get((kind, key))
         if held is None or time.monotonic() >= held[1]:
             value, due = (held[0] if held else None), time.monotonic() + SLOW_READ_RETRY_S
             try:
@@ -432,7 +427,7 @@ class Connector(BaseConnector):  # pylint: disable=too-many-instance-attributes
             except Exception as err:  # pylint: disable=broad-except
                 LOG.warning('The %s could not be read (%s); trying again in %.0fs', kind, err, SLOW_READ_RETRY_S)
             held = (value, due)
-            self._slow[(kind, vin)] = held
+            self._slow[(kind, key)] = held
         return held[0]
 
     def _apply_slow_reads(self, vehicle: GenericVehicle, lucid_vehicle: Any) -> None:
@@ -456,8 +451,11 @@ class Connector(BaseConnector):  # pylint: disable=too-many-instance-attributes
         vehicle.charging_schedule_available._set_value(held["available"])
         vehicle.sentry_events._set_value(self._slow_read('Sentry events', vin, SENTRY_EVENTS_READ_S, lambda: self._read_sentry_events(lucid_vehicle)))
         ema_id = mapping.text(_dig(lucid_vehicle, "config", "ema_id"))
+        records = None
         if ema_id and self._library_has('get_charging_data_records'):
-            vehicle.charging_records._set_value(self._slow_read('charge records', vin, CHARGING_RECORDS_READ_S, lambda: self._read_charging_records(ema_id)))
+            # Held per account id, so a car that changes accounts never shows the last one's records.
+            records = self._slow_read('charge records', f'{vin} {ema_id}', CHARGING_RECORDS_READ_S, lambda: self._read_charging_records(ema_id))
+        vehicle.charging_records._set_value(records)
 
     def _read_sentry_events(self, lucid_vehicle: Any) -> Optional[str]:
         now = datetime.now(tz=timezone.utc)
@@ -481,7 +479,10 @@ class Connector(BaseConnector):  # pylint: disable=too-many-instance-attributes
             raise CommandError(f'Not sent: {err}') from err
         self._send(vehicle, f'set the charging schedule ({"on" if on else "off"}, {start} to {end})',
                    lambda api, v: api.set_charging_schedule(v, on, start, end, weekdays))
-        # Read it back on the poll the command asks for, so what the car now holds is what is published.
+        # The car took it, so a second command before the read-back builds on this and not on the
+        # old times. Read back on the poll the command asks for: what the car holds is published.
+        held = {**held, "on": on, "start": mapping.schedule_clock(start), "end": mapping.schedule_clock(end), "weekdays": weekdays,
+                "raw_start": start, "raw_end": end}
         self._slow[('charging schedule', vehicle.vin.value)] = (held, 0.0)
         return wanted
 
@@ -594,7 +595,7 @@ class Connector(BaseConnector):  # pylint: disable=too-many-instance-attributes
             LOG.error('Command %s for vehicle ...%s failed: %s', what, vin[-4:], err)
             raise error(f'{what} failed: {err}') from err
         LOG.info('Command %s for vehicle ...%s accepted', what, vin[-4:])
-        self._stay_awake(AFTER_COMMAND_AWAKE_S)
+        self._awake_until = time.monotonic() + AFTER_COMMAND_AWAKE_S  # even if it still looks asleep
         timer = threading.Timer(REFRESH_AFTER_COMMAND_S, self._poll_now.set)
         timer.daemon = True
         timer.start()

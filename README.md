@@ -138,7 +138,7 @@ From 0.5.0, all read-only and unknown (`None`) when the car leaves a field out o
 | `mpb_fault` | `fault_state.mpb_fault_status` | `normal`, `warning`, `critical`, `hardware-fault`, for a module the proto does not name |
 | `charging_records` | Lucid's charge detail records (`GetCdrs`) | JSON text, oldest first: id, start and stop (UTC), energy, times, charger name, currency; numbers as sent (no unit given); every six hours, only when the car has an account id. No address, coordinates or card |
 
-`position/*` is dated from `gps.position_time` and the tire pressures from `tire_pressure_last_updated` when the car gives a time (seconds or milliseconds; told apart by size), so a stale reading is dated when it was taken. A time later than the poll is ignored.
+`position/*` is dated from `gps.position_time` and the tire pressures from `tire_pressure_last_updated` when the car gives a time (seconds or milliseconds; told apart by size), so a stale reading is dated when it was taken. A time more than two minutes after the poll is ignored.
 
 A Gravity's release notes are now fetched too, with its own document type, when the installed python-lucidmotors has `get_document_info`.
 
@@ -187,7 +187,7 @@ What one account costs Lucid's servers, with the default config and one or more 
 | Release notes | once per waiting version (Air only); an hour after a failure | under 1 |
 | Commands | only when sent, plus one early poll 6 s later | as used |
 
-Polls never wake the car; only commands do. A simulated day (a commute each way, two parked-awake stretches and two hours charging, a fake clock and API, `test/test_polling.py`) costs about 1,900 requests at the defaults and about 950 with `sleep_interval` 240. A command, or a write to the connector's `fast_poll` (below), puts a sleeping car back on the awake interval at once. A rate-limit refusal backs off from 5 s doubling to 15 minutes. Run one client per account: a second logger or integration on the same login shares this allowance.
+Polls never wake the car; only commands do. A simulated day (a commute each way, two parked-awake stretches and two hours charging, a fake clock and API, `test/test_polling.py`) costs about 1,700 requests at the defaults and about 760 with `sleep_interval` 240. A command, or a write to the connector's `fast_poll` (below), puts a sleeping car back on the awake interval at once. A rate-limit refusal backs off from 5 s doubling to 15 minutes. Run one client per account: a second logger or integration on the same login shares this allowance.
 
 ## Session lifetime — read this if you run it long
 

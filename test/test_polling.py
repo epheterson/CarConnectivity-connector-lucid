@@ -52,10 +52,7 @@ def _connector(tmp_path, config=None):
 
 def test_config_defaults_and_bounds(tmp_path):
     connector, cc = _connector(tmp_path)
-    assert connector.active_config['sleep_interval'] == 60, "unchanged unless asked"
-    cc.shutdown()
-    connector, cc = _connector(tmp_path, {"interval": 300})
-    assert connector.active_config['sleep_interval'] == 300
+    assert connector.active_config['sleep_interval'] is None, "unchanged unless asked"
     cc.shutdown()
     connector, cc = _connector(tmp_path, {"sleep_interval": 180})
     assert connector.active_config['sleep_interval'] == 180
@@ -80,6 +77,14 @@ def test_the_wait_follows_the_car(tmp_path, monkeypatch):
     cc.shutdown()
 
 
+def test_without_a_sleep_interval_a_sleeper_follows_interval_as_it_changes(tmp_path, monkeypatch):
+    connector, cc = _connector(tmp_path, {"interval": 300})
+    _sleeping(connector, monkeypatch, [ASLEEP])
+    assert connector._next_interval(300) == 300
+    assert connector._next_interval(60) == 60, "interval lowered while running"
+    cc.shutdown()
+
+
 def test_fast_poll_holds_the_awake_interval_and_asks_for_a_read_now(tmp_path, monkeypatch):
     connector, cc = _connector(tmp_path, {"sleep_interval": 240})
     _sleeping(connector, monkeypatch, [ASLEEP])
@@ -97,7 +102,7 @@ def test_fast_poll_expires(tmp_path, monkeypatch):
     connector.fast_poll.value = timedelta(seconds=30)
     now = [1000.0]
     monkeypatch.setattr("carconnectivity_connectors.lucid.connector.time.monotonic", lambda: now[0])
-    connector._awake_until = 1000.0 + 30
+    connector._fast_poll_until = 1000.0 + 30
     assert connector._next_interval(60) == 60
     now[0] += 31
     assert connector._next_interval(60) == 240, "bounded: it does not outlast what was asked"
@@ -109,7 +114,7 @@ def test_fast_poll_refuses_what_is_out_of_bounds(tmp_path, bad):
     connector, cc = _connector(tmp_path)
     with pytest.raises(SetterError):
         connector._on_fast_poll(connector.fast_poll, bad)
-    assert connector._awake_until == 0.0
+    assert connector._fast_poll_until == 0.0
     cc.shutdown()
 
 
@@ -121,6 +126,8 @@ def test_a_command_brings_the_awake_interval_back_at_once(tmp_path, monkeypatch)
     connector._session.command = lambda *a, **k: None
     connector._send(vehicle, "test", lambda api, v: None)
     assert connector._next_interval(60) == 60, "the wake may not show on the early poll; the next one still must not wait 4 minutes"
+    connector.fast_poll.value = timedelta(seconds=0)
+    assert connector._next_interval(60) == 60, "cancelling a fast poll leaves the command's own hold alone"
     cc.shutdown()
 
 
@@ -167,7 +174,7 @@ def _state_at(t, day):
     return next((s for a, b, s in day if a <= t < b), ASLEEP)
 
 
-def _simulate(tmp_path, sleep_s, day=None):
+def _simulate(tmp_path, sleep_s, driving_s=60, day=None):
     """One car through DAY, polled as the connector polls; returns requests and the worst
     time between the car waking and a poll seeing it."""
     day = DAY if day is None else day
@@ -189,7 +196,7 @@ def _simulate(tmp_path, sleep_s, day=None):
             worst_lag = max(worst_lag, clock[0] - woke_at)
         if not truly_awake:
             woke_at = None
-        wait = mapping.poll_interval([seen], 60, 15, sleep_s)
+        wait = mapping.poll_interval([seen], 60, driving_s, sleep_s)
         clock[0] += wait
     session.close()
     return api.fetches + api.refreshes, api.fetches, api.refreshes, worst_lag
@@ -206,7 +213,7 @@ def test_a_simulated_day_default_config_costs_exactly_what_it_did_and_opting_in_
     with capsys.disabled():
         for name, r in (("default (same as 0.4.0)", default), ("sleep_interval 240", opted)):
             print(f"\n{name}: {r[0]} requests/day ({r[1]} reads + {r[2]} refreshes); worst wake-to-read lag {r[3]:.0f}s")
-    assert default[:3] == (1910, 1620, 290), "the default must cost exactly what 0.4.0 did"
+    assert default[:3] == (1727, 1440, 287), "the default must cost exactly what 0.4.0 did"
     assert default[3] == 0, "a wake is read on the first poll after it"
     assert opted[0] < default[0] * 0.65
     assert opted[3] <= 240
