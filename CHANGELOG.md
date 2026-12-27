@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 (Unreleased)
+## 0.5.0 (2026-12-27)
 
 Optional slower polling while the car is asleep, the charging schedule, and the rest of what the car reports that is worth reading. Defaults unchanged.
 
