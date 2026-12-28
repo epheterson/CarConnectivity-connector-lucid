@@ -71,9 +71,9 @@ class LucidSession:
     go through `run()`, which serialises them: a loop cannot run two coroutines from two
     threads at once, and a second login is exactly what must not happen."""
 
-    def __init__(self, token_path: Path, api_factory: Optional[Callable[[], Any]] = None) -> None:
+    def __init__(self, token_path: Path, api_factory: Optional[Callable[[], Any]] = None, region: str = "us") -> None:
         self._token_path = token_path
-        self._api_factory = api_factory
+        self._api_factory = api_factory or (lambda: self._library_api(region))
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._api: Any = None
         self._lock = threading.RLock()
@@ -116,12 +116,15 @@ class LucidSession:
 
     # -- auth ----------------------------------------------------------------
     def _make_api(self):
-        if self._api_factory is not None:
-            return self._api_factory()
+        return self._api_factory()
+
+    @staticmethod
+    def _library_api(region: str):
         from lucidmotors import LucidAPI  # pylint: disable=import-outside-toplevel
+        from lucidmotors.const import Region  # pylint: disable=import-outside-toplevel
         # Spelled out although it is the default: with it on, the library wakes the car
         # before every command on its own, and only command() decides that here.
-        return LucidAPI(auto_wake=False)
+        return LucidAPI(auto_wake=False, region=Region(region))
 
     async def _ensure(self):
         if self._api is None:

@@ -4,7 +4,6 @@ nothing retried, and only a command ever wakes the car."""
 
 import asyncio
 import json
-import sys
 import threading
 from datetime import timedelta
 from types import SimpleNamespace
@@ -16,7 +15,8 @@ from carconnectivity.errors import CommandError, SetterError
 from carconnectivity.units import Temperature
 from carconnectivity_connectors.lucid.auth.session import LucidSession
 from carconnectivity_connectors.lucid import mapping
-from carconnectivity_connectors.lucid.connector import Connector
+from carconnectivity_connectors.lucid.connector import REGIONS, Connector
+from lucidmotors.const import Region
 
 VIN = "LUCIDTESTVIN00042"
 
@@ -261,9 +261,25 @@ def test_the_real_library_is_built_without_auto_wake(tmp_path, monkeypatch):
         def __init__(self, **kwargs):
             seen.update(kwargs)
 
-    monkeypatch.setitem(sys.modules, "lucidmotors", SimpleNamespace(LucidAPI=Spy))
+    monkeypatch.setattr("lucidmotors.LucidAPI", Spy)
     LucidSession(tmp_path / "token.json")._make_api()
-    assert seen == {"auto_wake": False}
+    assert seen == {"auto_wake": False, "region": Region.US}
+
+
+def test_the_configured_region_picks_the_server(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr("lucidmotors.LucidAPI", lambda **kwargs: seen.update(kwargs))
+    token = tmp_path / "token.json"
+    token.write_text(json.dumps({"refresh_token": "opaque-test-token"}))
+    cc = CarConnectivity(config={"carConnectivity": {}}, tokenstore_file=str(tmp_path / "tokens"), cache_file=str(tmp_path / "cache"))
+    try:
+        assert set(REGIONS) == {r.value for r in Region}
+        Connector("lucid", cc, {"refresh_token_file": str(token), "region": "EU"})._session._make_api()
+        assert seen["region"] is Region.EU
+        with pytest.raises(ValueError, match="region must be one of"):
+            Connector("lucid", cc, {"refresh_token_file": str(token), "region": "mars"})
+    finally:
+        cc.shutdown()
 
 
 # -- enabled -----------------------------------------------------------------------

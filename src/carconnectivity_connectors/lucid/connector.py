@@ -84,6 +84,7 @@ AFTER_COMMAND_AWAKE_S = 300.0
 # The longest a caller may ask for the awake interval by `fast_poll`, for a car that looks
 # asleep (a garage door opening, someone walking up to it).
 FAST_POLL_MAX_S = 600
+REGIONS = ('us', 'eu', 'me', 'sa')  # lucidmotors' Region values
 # The OTA history is read once, then again after this long, or when the car's version stops
 # matching its newest entry (a new install the history had not listed yet).
 OTA_HISTORY_REFRESH_S = 86400.0
@@ -155,7 +156,7 @@ class Connector(BaseConnector):  # pylint: disable=too-many-instance-attributes
 
         if 'refresh_token_file' not in config or config['refresh_token_file'] is None:
             raise AuthenticationError("refresh_token_file was not found in config -- mint one with the lucidmotors login example and point at it")
-        self.active_config['refresh_token_file'] = str(config['refresh_token_file'])
+        self.active_config.update(refresh_token_file=str(config['refresh_token_file']), region=self._region(config))
         if not Path(self.active_config['refresh_token_file']).expanduser().exists():
             # An absent credential is an authentication problem, and CarConnectivity's CI convention
             # expects AuthenticationError from a connector started without one.
@@ -193,7 +194,7 @@ class Connector(BaseConnector):  # pylint: disable=too-many-instance-attributes
         if commands:
             LOG.warning('Commands are enabled: this connector can lock, unlock, open, disarm and wake the car')
 
-        self._session = LucidSession(Path(self.active_config['refresh_token_file']).expanduser())
+        self._session = LucidSession(Path(self.active_config['refresh_token_file']).expanduser(), region=self.active_config['region'])
 
     # -- lifecycle -------------------------------------------------------------
     def startup(self) -> None:
@@ -255,6 +256,14 @@ class Connector(BaseConnector):  # pylint: disable=too-many-instance-attributes
                 self._poll_now.clear()
         self._session.close()
         self.connection_state._set_value(value=ConnectionState.DISCONNECTED)  # pylint: disable=protected-access
+
+    @staticmethod
+    def _region(config: Dict) -> str:
+        """Which of Lucid's regional servers the account is on; an account lives on one of them."""
+        region = str(config.get('region') or 'us').lower()
+        if region not in REGIONS:
+            raise ValueError(f"region must be one of {', '.join(REGIONS)}")
+        return region
 
     @staticmethod
     def _sleep_interval(config: Dict, interval: int) -> Optional[int]:
