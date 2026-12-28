@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 (2026-12-27)
+
+For accounts outside the US.
 
 ### Added
-- **`region`** (`us`, `eu`, `me` or `sa`; default `us`, so nothing changes unless it is set): which of Lucid's servers the account is on. All four answer a sign-in; only `us` has been used with a real account.
+- **`region`** (`us`, `eu`, `me` or `sa`; default `us`, so nothing changes unless it is set): which of Lucid's servers the account is on. Only `us` has been used with a real account so far; reports from the others are welcome.
 
 ## 0.5.0 (2026-12-27)
 
